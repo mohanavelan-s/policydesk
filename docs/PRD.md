@@ -6,18 +6,18 @@ In: cited answers from policy documents, access control by organisation and depa
 Out for version 1: single sign-on, file upload of PDF or Word, voice, chat history, mobile app, answers about individual salary or leave balance.
 
 ## Main user story
-As an employee, I ask a policy question and get a short answer with its source, so that I can act without waiting for a person.
+As a signed-in employee, I want to ask a plain-English policy question and receive a concise answer backed by its document and section reference, so I can follow company rules immediately without messaging support.
 
-Acceptance: Given a signed-in employee, when the answer is in a document they may read, then the reply shows the answer, the document title and the section. When it is not, the reply says so and offers a ticket.
+Acceptance: When an authenticated employee asks a question covered by a policy they have permission to read, the response displays the answer along with the source document title and section name. When no permitted document answers the question, the response clearly states nothing was found and prompts the user to open a helpdesk ticket.
 
 ## Functional requirements
 | ID | The system must | Priority | Proof |
 | --- | --- | --- | --- |
 | FR-01 | Let a user sign in; show one error for every failed sign-in; end sessions after 30 minutes | Must | Test |
 | FR-02 | Show a user only general documents and their department's documents (administrators: whole organisation) | Must | Test |
-| FR-03 | Answer a question with citations to document and section | Must | Test |
+| FR-03 | Reply to policy questions using only permitted sources and attach numbered document and section citations | Must | Test |
 | FR-04 | Say "not found" without calling the model when no document is relevant | Must | Test |
-| FR-05 | Draft a ticket and create it only after the user confirms, once only | Must | Test |
+| FR-05 | Prepare a helpdesk ticket draft and persist at most one ticket only after explicit user confirmation | Must | Test |
 | FR-06 | Route each ticket to a queue; send unclear ones to a person | Should | Test |
 | FR-07 | Let an administrator add or update documents; saving unchanged text does nothing | Must | Test |
 | FR-08 | Let a user rate their own answers | Should | Test |
