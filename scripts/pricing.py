@@ -12,7 +12,9 @@ SCENARIOS = {
         input_tokens=900, output_tokens=150, cache_hit_share=0.30
     ),
 }
-FIXED_MONTH_USD = 600.0  # assumption: hosting, database, monitoring, backups, support tools
+# Assumption: 2 app servers ($80), managed Postgres ($120), Redis ($40),
+# monitoring ($60), backups ($50), support tools ($100).
+FIXED_MONTH_USD = 450.0
 MARGIN = 0.70
 
 
