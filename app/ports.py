@@ -1,8 +1,4 @@
-"""Ports: the small interfaces the business code depends on.
-
-SOLID: Dependency Inversion (services depend on these, not on Gemini or Groq)
-and Interface Segregation (each interface is tiny).
-"""
+"""Ports (interfaces) that decouple core services from external AI and embedding adapters."""
 
 from typing import Protocol
 
@@ -19,6 +15,4 @@ class Embedder(Protocol):
     name: str
     min_similarity: float
 
-    def embed(self, texts: list[str], kind: str) -> list[list[float]]:
-        """kind is 'query' or 'document'."""
-        ...
+    def embed(self, texts: list[str], kind: str) -> list[list[float]]: ...
