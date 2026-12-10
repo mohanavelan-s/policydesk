@@ -1,4 +1,4 @@
-"""Passwords, login, sessions and role checks."""
+"""Identity: scrypt password hashing, lockout login, JWT sessions, and role checks."""
 
 import base64
 import hashlib
@@ -22,28 +22,29 @@ def _scrypt(password: str, salt: bytes) -> bytes:
 
 
 def hash_password(password: str) -> str:
-    """Slow, salted hash. We never store or log the password itself."""
+    """Return a slow, salted scrypt hash; never store plaintext passwords."""
     salt = secrets.token_bytes(16)
-    return "scrypt$" + "$".join(
-        base64.b64encode(part).decode() for part in (salt, _scrypt(password, salt))
-    )
+    digest = _scrypt(password, salt)
+    return "scrypt$" + "$".join(base64.b64encode(part).decode() for part in (salt, digest))
 
 
 def verify_password(password: str, stored: str) -> bool:
+    """Compare password against stored salted scrypt hash in constant time."""
     try:
-        scheme, salt_text, hash_text = stored.split("$")
-        salt, expected = base64.b64decode(salt_text), base64.b64decode(hash_text)
+        scheme, salt_b64, hash_b64 = stored.split("$")
+        salt = base64.b64decode(salt_b64)
+        expected = base64.b64decode(hash_b64)
     except ValueError:
         return False
     return scheme == "scrypt" and hmac.compare_digest(_scrypt(password, salt), expected)
 
 
-# Checked when the email is unknown, so both cases take about the same time.
+# Checked when the email does not exist so timing stays comparable to a real user check.
 _DUMMY_HASH = hash_password(secrets.token_urlsafe(16))
 
 
 def authenticate(db: Database, email: str, password: str, now: float) -> User:
-    """Return the user, or raise the same error for every kind of failure."""
+    """Verify credentials and return the user, or raise one uniform AuthError."""
     user: User | None = None
     with db.session(write=True) as conn:
         found = repo.get_login_row(conn, email)
@@ -65,7 +66,7 @@ def authenticate(db: Database, email: str, password: str, now: float) -> User:
                     repo.add_audit(
                         conn, candidate.tenant_id, candidate.id, "account_locked", "", now
                     )
-    # Raise after the session ends, so the failed-attempt counter is saved.
+    # Raise outside the transaction so failed attempt counts and lockouts commit.
     if user is None:
         raise AuthError(LOGIN_FAILED)
     return user
@@ -77,7 +78,7 @@ def issue_token(user: User, secret: str, now: float, minutes: int) -> str:
 
 
 def user_from_token(db: Database, token: str, secret: str) -> User:
-    """The token says who you are. The database says what you may do today."""
+    """Verify token signature and expiry, then reload current user permissions from DB."""
     try:
         claims = jwt.decode(
             token, secret, algorithms=["HS256"], options={"require": ["sub", "exp"]}
