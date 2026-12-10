@@ -1,8 +1,4 @@
-"""All SQL for users, documents, interactions and the audit log lives here.
-
-Rule: every query that reads business data filters by tenant_id, and document
-queries filter by department BEFORE any ranking happens.
-"""
+"""Repository queries: parameterised SQL with tenant and department access filters."""
 
 import hashlib
 import json
@@ -16,8 +12,20 @@ def _user(row: sqlite3.Row) -> User:
     return User(row["id"], row["tenant_id"], row["email"], row["role"], departments)
 
 
+def _access_filter(user: User) -> tuple[str, list[str]]:
+    """Return SQL predicate and bind params restricting documents to what this user may read."""
+    if user.role == "admin":
+        return "d.tenant_id = ?", [user.tenant_id]
+    departments = sorted(user.readable_departments())
+    placeholders = ",".join("?" for _ in departments)
+    return f"d.tenant_id = ? AND d.department IN ({placeholders})", [
+        user.tenant_id,
+        *departments,
+    ]
+
+
 def add_tenant(conn: sqlite3.Connection, tenant_id: str, name: str) -> None:
-    conn.execute("INSERT OR IGNORE INTO tenants VALUES (?, ?)", (tenant_id, name))
+    conn.execute("INSERT OR IGNORE INTO tenants (id, name) VALUES (?, ?)", (tenant_id, name))
 
 
 def add_user(conn: sqlite3.Connection, user: User, password_hash: str) -> None:
@@ -57,22 +65,14 @@ def set_login_state(
 def list_documents(conn: sqlite3.Connection, user: User) -> list[sqlite3.Row]:
     clause, params = _access_filter(user)
     return conn.execute(
-        f"SELECT d.id, d.title, d.department, d.version FROM documents d "
-        f"WHERE {clause} ORDER BY d.title",
+        "SELECT d.id, d.title, d.department, d.version "
+        f"FROM documents d WHERE {clause} ORDER BY d.title",
         params,
     ).fetchall()
 
 
-def _access_filter(user: User) -> tuple[str, list[str]]:
-    """SQL condition that limits documents to what this user may read."""
-    if user.role == "admin":
-        return "d.tenant_id = ?", [user.tenant_id]
-    departments = sorted(user.readable_departments())
-    marks = ",".join("?" for _ in departments)  # only question marks go into SQL
-    return f"d.tenant_id = ? AND d.department IN ({marks})", [user.tenant_id, *departments]
-
-
 def readable_chunks(conn: sqlite3.Connection, user: User, embed_model: str) -> list[Chunk]:
+    """Load only chunks the user is allowed to read before any ranking happens."""
     clause, params = _access_filter(user)
     rows = conn.execute(
         "SELECT c.id, c.doc_id, d.title, d.department, c.section, c.text, c.embedding "
@@ -95,13 +95,17 @@ def readable_chunks(conn: sqlite3.Connection, user: User, embed_model: str) -> l
 
 
 def corpus_version(conn: sqlite3.Connection, tenant_id: str) -> str:
-    """Changes whenever any document changes. Used to expire cached answers."""
+    """Fingerprint of a tenant's documents used to invalidate cached answers."""
     row = conn.execute(
         "SELECT COUNT(*) AS n, COALESCE(SUM(version), 0) AS v, "
         "COALESCE(MAX(updated_at), 0) AS t FROM documents WHERE tenant_id = ?",
         (tenant_id,),
     ).fetchone()
     return f"{row['n']}-{row['v']}-{row['t']}"
+
+
+def _audit_hash(*parts: object) -> str:
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
 
 
 def add_audit(
@@ -112,7 +116,7 @@ def add_audit(
     detail: str,
     now: float,
 ) -> None:
-    """Append to the hash chain. Call inside a write session."""
+    """Append an entry chained to the previous audit row's hash."""
     last = conn.execute("SELECT hash FROM audit_log ORDER BY seq DESC LIMIT 1").fetchone()
     prev = last["hash"] if last else "start"
     digest = _audit_hash(prev, tenant_id, actor_id, action, detail, now)
@@ -124,12 +128,8 @@ def add_audit(
     )
 
 
-def _audit_hash(*parts: object) -> str:
-    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
-
-
 def verify_audit_chain(conn: sqlite3.Connection) -> bool:
-    """False if any row was edited or removed from the middle of the log."""
+    """Return False if any audit row was altered or removed from the chain."""
     prev = "start"
     for row in conn.execute("SELECT * FROM audit_log ORDER BY seq"):
         expected = _audit_hash(
