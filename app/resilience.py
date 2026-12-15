@@ -1,4 +1,4 @@
-"""Retry with backoff, and a circuit breaker that stops calling a broken service."""
+"""Retry with jittered backoff and a thread-safe three-state circuit breaker."""
 
 import random
 import threading
@@ -14,20 +14,23 @@ def retry[T](
     base_delay: float = 0.5,
     sleep: Callable[[float], None] = time.sleep,
 ) -> T:
-    """Try again only for temporary failures, waiting longer each time."""
+    """Retry only retryable ProviderErrors with exponential backoff and random jitter."""
+    if attempts < 1:
+        raise ValueError("attempts must be at least 1")
     for attempt in range(1, attempts + 1):
         try:
             return work()
         except ProviderError as error:
             if not error.retryable or attempt == attempts:
                 raise
-            # Random jitter stops many clients retrying at the same instant.
-            sleep(base_delay * 2 ** (attempt - 1) * random.uniform(0.5, 1.5))
-    raise ValueError("attempts must be at least 1")
+            # Random jitter spreads retries out so clients do not stampede together.
+            delay = base_delay * (2 ** (attempt - 1)) * random.uniform(0.5, 1.5)
+            sleep(delay)
+    raise AssertionError("unreachable")
 
 
 class CircuitBreaker:
-    """closed: calls pass. open: fail at once. half-open: let one trial through."""
+    """Three-state breaker: closed -> open (fail fast) -> half-open (one trial)."""
 
     def __init__(
         self,
@@ -53,10 +56,10 @@ class CircuitBreaker:
 
     def call[T](self, work: Callable[[], T]) -> T:
         with self._lock:
-            state = self.state
-            if state == "open" or (state == "half-open" and self.trial_running):
+            current = self.state
+            if current == "open" or (current == "half-open" and self.trial_running):
                 raise ProviderError("The AI service is resting after errors.", retryable=False)
-            if state == "half-open":
+            if current == "half-open":
                 self.trial_running = True
         try:
             result = work()
@@ -72,5 +75,7 @@ class CircuitBreaker:
                 self.trial_running = False
             raise
         with self._lock:
-            self.failures, self.opened_at, self.trial_running = 0, None, False
+            self.failures = 0
+            self.opened_at = None
+            self.trial_running = False
         return result
