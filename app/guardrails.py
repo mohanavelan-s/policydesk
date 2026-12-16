@@ -1,7 +1,9 @@
-"""Checks on what goes into the model and what comes out.
+"""Input/output guardrails around model prompts and answers.
 
-Pattern matching cannot stop every attack. The real protection is that the model
-can only see what this user may read, and can change nothing without approval.
+Note: regex injection checks only catch simple known phrasings and can always be
+rephrased. Real safety comes from filtering permitted documents before retrieval,
+marking untrusted text as data, checking citations/canary/HTML on output, and
+requiring human confirmation before any state change.
 """
 
 import re
@@ -20,10 +22,12 @@ _INJECTION = re.compile("|".join(INJECTION_PATTERNS), re.IGNORECASE)
 
 
 def looks_like_injection(text: str) -> bool:
+    """Best-effort filter for common prompt-injection phrases (not a security boundary)."""
     return bool(_INJECTION.search(text))
 
 
 def check_question(question: str, max_chars: int) -> str:
+    """Normalize whitespace and enforce non-empty and max-length bounds."""
     cleaned = " ".join(question.split())
     if len(cleaned) < 3:
         raise Invalid("Please type a question.")
@@ -33,22 +37,22 @@ def check_question(question: str, max_chars: int) -> str:
 
 
 def escape_data(text: str) -> str:
-    """Stop text from closing our <source> or <question> tags."""
+    """Neutralize angle brackets so untrusted text cannot close XML-style prompt tags."""
     return text.replace("<", "(").replace(">", ")")
 
 
 def check_answer(text: str, source_count: int, canary: str) -> tuple[str, list[int]]:
-    """Return (status, cited source numbers).
+    """Validate model output and return (status, sorted_cited_numbers).
 
-    status: 'ok', 'not_found' or 'rejected'. Rejected answers are never shown.
+    status is 'ok', 'not_found', or 'rejected'.
     """
     if text.strip().rstrip(".") == "NOT_FOUND":
         return "not_found", []
-    if canary in text:  # the hidden instructions leaked
+    if canary in text:
         return "rejected", []
     if re.search(r"https?://|!\[|<[a-z/]", text, re.IGNORECASE):
-        return "rejected", []  # links, images and HTML can carry data out
+        return "rejected", []
     cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", text)})
     if not cited or cited[0] < 1 or cited[-1] > source_count:
-        return "rejected", []  # no source, or a source that does not exist
+        return "rejected", []
     return "ok", cited

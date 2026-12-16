@@ -29,3 +29,6 @@ Assets: documents, accounts, questions, tickets, API keys, budget, audit log.
 
 ## Agent risks (OWASP Agentic Top 10)
 Most relevant: goal hijack, tool misuse, privilege abuse, memory poisoning, human trust exploitation. The agent keeps no memory between requests, acts with the signed-in user's rights and shows the exact ticket text before approval.
+
+## Design review risks
+- **Unmasked names, addresses, and uploaded document text:** `mask_pii` only catches structured shapes (email, phone, PAN, 12-digit ID), so names or street addresses in questions—and any personal data inside administrator-uploaded policy files—can still reach the model provider; require policy authors to publish impersonal rules and instruct staff not to type names or addresses.
