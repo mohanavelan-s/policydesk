@@ -1,4 +1,4 @@
-"""Token bucket rate limiter (one server). Use Redis when there are many servers."""
+"""Thread-safe per-key token bucket rate limiter with bounded memory."""
 
 import math
 import threading
@@ -8,17 +8,17 @@ from collections.abc import Callable
 
 class RateLimiter:
     def __init__(self, per_minute: int, clock: Callable[[], float] = time.monotonic):
-        self.capacity = float(per_minute)
-        self.refill_per_second = per_minute / 60
+        self.capacity = float(max(1, per_minute))
+        self.refill_per_second = self.capacity / 60.0
         self.clock = clock
-        self._buckets: dict[str, tuple[float, float]] = {}  # key -> (tokens, last seen)
+        self._buckets: dict[str, tuple[float, float]] = {}
         self._lock = threading.Lock()
 
     def check(self, key: str) -> int:
-        """0 means allowed. Otherwise, the number of seconds to wait."""
+        """Return 0 when allowed, or whole seconds to wait before retrying."""
         with self._lock:
             now = self.clock()
-            if len(self._buckets) > 10_000:  # forget idle keys, so memory stays bounded
+            if len(self._buckets) > 10_000:
                 self._buckets = {k: v for k, v in self._buckets.items() if now - v[1] < 60}
             tokens, last = self._buckets.get(key, (self.capacity, now))
             tokens = min(self.capacity, tokens + (now - last) * self.refill_per_second)

@@ -1,4 +1,4 @@
-"""Build the web application: routes, security checks, errors and static files."""
+"""Web application entrypoint: gateway middleware, CSRF/size checks, errors, and routes."""
 
 import importlib
 import pkgutil
@@ -36,12 +36,13 @@ log = setup_logging()
 
 
 def error_response(status: int, code: str, message: str) -> JSONResponse:
+    """Return consistent JSON error shape carrying the current request_id."""
     body = {"error": {"code": code, "message": message, "request_id": request_id_var.get()}}
     return JSONResponse(body, status_code=status)
 
 
 class Gateway(BaseHTTPMiddleware):
-    """Runs around every request: id, size and CSRF checks, headers, metrics, log."""
+    """Per-request gateway: id, size/CSRF enforcement, headers, metrics, and safe logs."""
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         app_services: Services = request.app.state.services
@@ -50,12 +51,12 @@ class Gateway(BaseHTTPMiddleware):
         started = time.perf_counter()
         try:
             response = self.refuse(request, app_services) or await call_next(request)
-        except Exception as error:  # never send internal details to the browser
+        except Exception as error:
             log.error("unhandled", extra={"fields": {"error_type": type(error).__name__}})
             response = error_response(500, "server_error", "Something went wrong.")
         seconds = time.perf_counter() - started
-        # Unknown paths share one label, so metrics cannot grow without limit.
         path = request.url.path
+        # Collapse unknown paths into "other" to keep Prometheus label cardinality bounded.
         route = path if path in request.app.state.paths else "other"
         app_services.metrics.inc(
             "http_requests_total", route=route, status=str(response.status_code)
@@ -88,7 +89,7 @@ class Gateway(BaseHTTPMiddleware):
         length = request.headers.get("content-length", "0")
         if not length.isdigit() or int(length) > app_services.settings.max_body_bytes:
             return error_response(413, "too_large", "The request is too large.")
-        # CSRF: another website cannot add a custom header without our permission.
+        # Cookie-authenticated mutations must send the custom X-Requested-With header.
         uses_cookie = not request.headers.get("authorization")
         if uses_cookie and request.headers.get("x-requested-with") != "policydesk":
             return error_response(403, "csrf_check", "Missing X-Requested-With header.")
@@ -104,6 +105,7 @@ async def handle_app_error(request: Request, error: Exception) -> JSONResponse:
 
 
 def discover_routes() -> list[BaseRoute]:
+    """Automatically load `routes` lists from every module in app.api."""
     found: list[BaseRoute] = []
     for module in sorted(pkgutil.iter_modules(app.api.__path__), key=lambda m: m.name):
         loaded = importlib.import_module(f"app.api.{module.name}")
