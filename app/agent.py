@@ -1,8 +1,4 @@
-"""A small agent: the model proposes, the code decides.
-
-Limits: allowed tools only, checked arguments, a step limit, a token limit, and
-a person's approval before anything is changed.
-"""
+"""Bounded helpdesk agent: allow-listed tools, typed args, limits, and human approval."""
 
 import json
 import secrets
@@ -96,9 +92,14 @@ class AgentService:
         max_steps: int = 4,
         max_tokens: int = 6000,
     ):
-        self.rag, self.tickets, self.clock = rag, tickets, clock
-        self.db, self.model, self.settings = rag.db, rag.model, rag.settings
-        self.max_steps, self.max_tokens = max_steps, max_tokens
+        self.rag = rag
+        self.tickets = tickets
+        self.clock = clock
+        self.db = rag.db
+        self.model = rag.model
+        self.settings = rag.settings
+        self.max_steps = max_steps
+        self.max_tokens = max_tokens
 
     def run(self, user: User, request: str) -> AgentResult:
         request = mask_pii(check_question(request, self.settings.max_question_chars))[0]
@@ -135,16 +136,16 @@ class AgentService:
             steps.append(name)
             if tool.writes:
                 return self._ask_approval(user, name, args, steps)
-            call = f"{name}:{args.model_dump_json()}"
-            if call in seen:
+            call_key = f"{name}:{args.model_dump_json()}"
+            if call_key in seen:
                 return AgentResult("stopped", "The assistant was repeating itself.", steps)
-            seen.add(call)
-            result = escape_data(self._read(user, name, args))[:800]
-            message += f'\n<observation tool="{name}">{result}</observation>'
+            seen.add(call_key)
+            observation = escape_data(self._read(user, name, args))[:800]
+            message += f'\n<observation tool="{name}">{observation}</observation>'
         return AgentResult("stopped", "The step limit was reached.", steps)
 
     def confirm(self, user: User, token: str) -> dict[str, object]:
-        """Run an approved action once. The token works for one user, one time."""
+        """Claim and execute a pending write action atomically inside one transaction."""
         with self.db.session(write=True) as conn:
             claimed = conn.execute(
                 "UPDATE pending_actions SET used = 1 WHERE token = ? AND user_id = ? "
@@ -157,7 +158,6 @@ class AgentService:
                 "SELECT args_json FROM pending_actions WHERE token = ?", (token,)
             ).fetchone()
             args = TicketArgs.model_validate_json(row["args_json"])
-            # Same transaction: if the ticket fails, the approval is not used up.
             return self.tickets.create_in(conn, user, args.title, args.body, token)
 
     def _read(self, user: User, name: str, args: Args) -> str:
@@ -193,7 +193,6 @@ class AgentService:
         )
 
     def _record(self, user: User, request: str, reply) -> None:
-        """Count agent tokens in the same ledger as answers."""
         with self.db.session(write=True) as conn:
             conn.execute(
                 "INSERT INTO interactions VALUES (?, ?, ?, ?, 'agent', ?, ?, ?, ?, ?, 0, ?)",
