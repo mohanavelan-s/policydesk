@@ -1,8 +1,4 @@
-"""Model Context Protocol server: lets an AI tool use PolicyDesk, read-only.
-
-It acts as ONE signed-in user (MCP_USER_EMAIL) and keeps that user's access rights.
-Run: python -m app.mcp_server
-"""
+"""Read-only MCP server over stdio, scoped to one configured user (MCP_USER_EMAIL)."""
 
 import os
 
@@ -17,13 +13,14 @@ from app.tickets import TicketService
 
 
 def build_server(services: Services, user: User) -> MCPServer:
+    """Create a read-only MCPServer exposing policy search and ticket listing for `user`."""
     server = MCPServer(
         "policydesk", instructions="Search company policy and list tickets. Read-only."
     )
 
     @server.tool()
     def search_documents(query: str) -> str:
-        """Search the policy documents this user may read."""
+        """Search policy documents this user is permitted to read."""
         hits = services.rag.find(user, query[:500])
         return (
             "\n".join(f"{h.chunk.doc_title} / {h.chunk.section}: {h.chunk.text}" for h in hits)
@@ -32,7 +29,7 @@ def build_server(services: Services, user: User) -> MCPServer:
 
     @server.tool()
     def list_my_tickets() -> str:
-        """List support tickets visible to this user."""
+        """List helpdesk tickets visible to this user."""
         rows = TicketService(services.db, services.clock).list_for(user)
         return (
             "\n".join(f"{r['id']} {r['title']} [{r['status']}]" for r in rows) or "No tickets."
@@ -49,7 +46,8 @@ def main() -> None:
         found = repo.get_login_row(conn, email)
     if not found:
         raise SystemExit("Set MCP_USER_EMAIL to an existing user. Run the seed script first.")
-    build_server(services, found[0]).run("stdio")  # stdout carries the protocol
+    # stdout is reserved exclusively for MCP protocol frames.
+    build_server(services, found[0]).run("stdio")
 
 
 if __name__ == "__main__":
