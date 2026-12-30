@@ -1,4 +1,4 @@
-"""A person's data: export it, erase it, and delete old text on a schedule."""
+"""User data lifecycle: export, erase text while keeping token counts, and purge old rows."""
 
 from app import repo
 from app.db import Database
@@ -8,6 +8,7 @@ ERASED = "[erased]"
 
 
 def export_user_data(db: Database, user: User) -> dict[str, object]:
+    """Return all records held for `user` without password hashes or secrets."""
     with db.session() as conn:
 
         def rows(sql: str) -> list[dict]:
@@ -28,7 +29,7 @@ def export_user_data(db: Database, user: User) -> dict[str, object]:
 
 
 def erase_user_data(db: Database, user: User, now: float) -> dict[str, int]:
-    """Remove the person's text. Token counts stay, so budgets cannot be reset."""
+    """Erase user text and unlink interactions while keeping token counts for budgets."""
     with db.session(write=True) as conn:
         feedback = conn.execute("DELETE FROM feedback WHERE user_id = ?", (user.id,)).rowcount
         questions = conn.execute(
@@ -40,12 +41,13 @@ def erase_user_data(db: Database, user: User, now: float) -> dict[str, int]:
             (ERASED, ERASED, user.id),
         ).rowcount
         conn.execute("DELETE FROM pending_actions WHERE user_id = ?", (user.id,))
-        # The audit log keeps ids and actions only, never the erased text.
+        # Keep only actor id and action in the audit chain, never the erased text.
         repo.add_audit(conn, user.tenant_id, user.id, "data_erased", "", now)
     return {"questions": questions, "feedback": feedback, "tickets": tickets}
 
 
 def purge_old_text(db: Database, keep_days: int, now: float) -> int:
+    """Replace masked question text older than `keep_days` with ERASED."""
     cutoff = now - keep_days * 86_400
     with db.session(write=True) as conn:
         return conn.execute(

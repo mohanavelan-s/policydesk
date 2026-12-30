@@ -21,26 +21,26 @@ Not legal advice. A qualified person must check what applies to your product and
 
 | Item | PolicyDesk status |
 | --- | --- |
-| Privacy policy | Template in docs/privacy-policy-template.md: complete it |
-| Terms of service | Template in docs/terms-template.md: complete it |
-| Refund policy | Needed once you sell |
-| Cookie policy | One necessary sign-in cookie: describe it |
-| Cookie consent banner | Add consent before any analytics or advertising cookie |
-| Consent on forms | State the purpose where data is collected |
-| Collect only needed data | Email, role, department, masked questions |
-| Review third-party code and services | List the model provider and libraries |
-| No dark patterns | Cancel and erase must be as easy as accept |
-| No hidden fees | Show the full price before purchase |
-| No fake reviews | None; never invent testimonials |
-| No unsupported claims | Say answers can be wrong |
-| Alt text | Required for every image |
-| Colour contrast | Checked by scripts/ui_check.py |
-| Keyboard use | Sign-in checked by scripts/browser_check.py; test other pages by hand |
-| Business details | Name, address and contact in the footer before launch |
-| Children's data | Staff product; get legal advice before any use with children |
-| Unsubscribe link | Needed once you send marketing email |
-| Licensed images and fonts | Own icon, system font |
-| Data deletion | Built: My data page |
+| Privacy policy | **not verified (draft)** - `docs/privacy-policy-template.md` filled with example details; legal review needed |
+| Terms of service | **not verified (draft)** - `docs/terms-template.md` filled with example details; legal review needed |
+| Refund policy | **gap** - needed once sold publicly (not applicable to internal pilot) |
+| Cookie policy | **pass (draft)** - one necessary `session` cookie described in privacy notice and My data page |
+| Cookie consent banner | **pass (N/A today)** - no analytics or advertising cookies used; add banner before introducing any |
+| Consent on forms | **pass** - Ask page states notice not to enter personal details and that software answers can be wrong |
+| Collect only needed data | **pass** - email, role, department, masked questions (`tests/test_privacy.py`) |
+| Review third-party code and services | **not verified** - dependencies pinned; `pip-audit` runs in CI; legal review of model provider pending |
+| No dark patterns | **pass** - Download/Erase buttons on My data page and Cancel on ticket approval are clear and direct |
+| No hidden fees | **pass (N/A today)** - internal pilot; pricing model documented in `scripts/pricing.py` |
+| No fake reviews | **pass** - none present |
+| No unsupported claims | **pass** - UI explicitly states answers can be wrong and source document decides |
+| Alt text | **pass** - checked by `scripts/ui_check.py` (no unlabelled `<img>` tags) |
+| Colour contrast | **pass** - checked by `scripts/ui_check.py` (>= 4.5:1 on all pairs) |
+| Keyboard use | **not verified** - `:focus-visible` verified by `scripts/ui_check.py`; full manual check on all tabs pending |
+| Business details | **gap** - real legal name, address, and contact must replace demo footer before public launch |
+| Children's data | **pass (N/A today)** - staff-only internal tool; legal review required if opened to minors |
+| Unsubscribe link | **gap** - not applicable until marketing emails are sent |
+| Licensed images and fonts | **pass** - own SVG favicon and system font stack |
+| Data deletion | **pass** - built and tested (`My data` page, `tests/test_privacy.py`) |
 
 ## Page quality (signs of an unfinished site)
 | Sign | Rule |
