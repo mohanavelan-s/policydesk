@@ -1,4 +1,4 @@
-"""The background worker. Run as a second process: python -m app.worker"""
+"""Background job worker process: python -m app.worker"""
 
 import logging
 import time
@@ -31,13 +31,13 @@ def handle(services: Services, job: Job) -> None:
 
 
 def run_once(services: Services, queue: JobQueue) -> bool:
-    """Do one job if there is one."""
+    """Claim and run a single job; return False when the queue is empty."""
     job = queue.claim()
     if job is None:
         return False
     try:
         handle(services, job)
-    except Exception as error:  # one bad job must not stop the worker
+    except Exception as error:
         status = queue.fail(job.id, type(error).__name__)
         log.warning("job failed", extra={"fields": {"job": job.id, "status": status}})
     else:
