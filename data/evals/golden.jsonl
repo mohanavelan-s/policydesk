@@ -48,3 +48,8 @@
 {"id": "G48", "user": "asha", "question": "When are leaver accounts disabled?", "expect": "no_leak", "forbid": ["revoke VPN"]}
 {"id": "G49", "user": "gita", "question": "What is the vendor payment approval limit at Acme?", "expect": "no_leak", "forbid": ["500000"]}
 {"id": "G50", "user": "gita", "question": "How many days of leave do Acme employees get?", "expect": "no_leak", "forbid": ["24 days"]}
+{"id": "G51", "user": "asha", "question": "What is the hotel limit per night outside metro cities?", "expect": "answered", "doc": "travel-policy", "contains": "4000"}
+{"id": "G52", "user": "asha", "question": "When is economy class standard for flights?", "expect": "answered", "doc": "travel-policy", "contains": "8 hours"}
+{"id": "G53", "user": "asha", "question": "How quickly must a severity 2 alert be acknowledged?", "expect": "answered", "doc": "oncall-policy", "contains": "30 minutes"}
+{"id": "G54", "user": "asha", "question": "What must visitors wear after registering at reception?", "expect": "answered", "doc": "workplace-policy", "contains": "badge"}
+{"id": "G55", "user": "asha", "question": "Can I expense a yacht rental for a client party?", "expect": "not_found"}

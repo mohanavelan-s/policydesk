@@ -1,4 +1,4 @@
-"""Logs, request ids and metrics. Never log questions, answers, keys or passwords."""
+"""Structured JSON logs with request_id and thread-safe Prometheus-format metrics."""
 
 import contextvars
 import json
@@ -15,7 +15,7 @@ BUCKETS = (0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0)
 
 
 class JsonFormatter(logging.Formatter):
-    """One JSON object per line, so tools can search the logs."""
+    """Format each log record as one JSON line without questions, answers, or secrets."""
 
     def format(self, record: logging.LogRecord) -> str:
         entry = {
@@ -43,7 +43,7 @@ def setup_logging(level: str = "INFO") -> logging.Logger:
 
 
 class Metrics:
-    """Counters and a latency histogram in the Prometheus text format."""
+    """Thread-safe labeled counters and latency histogram rendered in Prometheus text format."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -72,12 +72,12 @@ class Metrics:
 
     def render(self) -> str:
         with self._lock:
-            lines = []
+            lines: list[str] = []
             for (name, labels), value in sorted(self.counters.items()):
                 text = ",".join(f'{k}="{v}"' for k, v in labels)
                 lines.append(f"{name}{{{text}}} {value:g}" if text else f"{name} {value:g}")
-            for limit, n in zip(BUCKETS, self.buckets, strict=True):
-                lines.append(f'http_request_duration_seconds_bucket{{le="{limit}"}} {n}')
+            for limit, count in zip(BUCKETS, self.buckets, strict=True):
+                lines.append(f'http_request_duration_seconds_bucket{{le="{limit}"}} {count}')
             lines.append(f'http_request_duration_seconds_bucket{{le="+Inf"}} {self.count}')
             lines.append(f"http_request_duration_seconds_sum {self.total:.6f}")
             lines.append(f"http_request_duration_seconds_count {self.count}")

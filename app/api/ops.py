@@ -1,4 +1,4 @@
-"""Monitoring: Prometheus metrics and an operations summary."""
+"""Monitoring routes: token-protected /metrics and tenant-scoped /api/admin/ops."""
 
 import hmac
 
@@ -14,7 +14,7 @@ from app.security import require_role
 
 
 def metrics(request: Request) -> Response:
-    """For the monitoring system only. Switched off unless METRICS_TOKEN is set."""
+    """Expose Prometheus metrics only when METRICS_TOKEN is configured and matched."""
     app = services(request)
     token = app.settings.metrics_token
     given = request.headers.get("authorization", "")
@@ -24,10 +24,12 @@ def metrics(request: Request) -> Response:
 
 
 async def summary(request: Request) -> JSONResponse:
+    """Return 24h answers, latency, monthly spend, feedback, jobs, and audit integrity."""
     user = await current_user(request)
     require_role(user, "admin")
     app = services(request)
-    now, tenant = app.clock(), user.tenant_id
+    now = app.clock()
+    tenant = user.tenant_id
     with app.db.session() as conn:
         day = conn.execute(
             "SELECT status, latency_ms FROM interactions "
